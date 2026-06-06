@@ -1,6 +1,9 @@
 name: CI
 
 on:
+  push:
+    tags:
+      -'v*'
   workflow_dispatch: {}
 
 env:
@@ -35,3 +38,39 @@ jobs:
           cd build
           cmake --build . --config ${{ env.BUILD_TYPE }}
         shell: bash
+  build-packages:
+    needs: create-release
+      strategy:
+        matrix:
+          os: [ubuntu-latest, windows-latest]
+        runs-on: ${{ matrix.os }}
+        steps:
+          - uses: actions/checkout@v4
+      
+          - name: Configure CMake
+            run: |
+              mkdir build && cd build
+              cmake .. -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
+      
+          - name: Build
+            run: |
+              cd build
+              cmake --build . --config ${{ env.BUILD_TYPE }}
+      
+          - name: Package
+            run: |
+              cd build
+              cmake --build . --target package
+      
+          - name: Upload to Release
+            uses: softprops/action-gh-release@v1
+            with:
+              files: |
+                build/*.deb
+                build/*.rpm
+                build/*.msi
+                build/*.tar.gz
+                build/*.zip
+              tag_name: ${{ github.ref_name }}
+            env:
+              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
