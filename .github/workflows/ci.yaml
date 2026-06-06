@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     tags:
-      -'v*'
-  workflow_dispatch: {}
+      - 'v*'
+  workflow_dispatch:
 
 env:
   BUILD_TYPE: Release
@@ -22,7 +22,6 @@ jobs:
             compiler: msvc
     runs-on: ${{ matrix.os }}
     steps:
-
       - name: Checkout source code
         uses: actions/checkout@v4
 
@@ -30,7 +29,8 @@ jobs:
         run: |
           mkdir build
           cd build
-          cmake .. -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DCMAKE_CXX_STANDARD=11
+          cmake .. -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_CXX_STANDARD=11
         shell: bash
 
       - name: Build Project
@@ -38,39 +38,100 @@ jobs:
           cd build
           cmake --build . --config ${{ env.BUILD_TYPE }}
         shell: bash
-  build-packages:
-    needs: create-release
-      strategy:
-        matrix:
-          os: [ubuntu-latest, windows-latest]
-        runs-on: ${{ matrix.os }}
-        steps:
-          - uses: actions/checkout@v4
-      
-          - name: Configure CMake
-            run: |
-              mkdir build && cd build
-              cmake .. -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
-      
-          - name: Build
-            run: |
-              cd build
-              cmake --build . --config ${{ env.BUILD_TYPE }}
-      
-          - name: Package
-            run: |
-              cd build
-              cmake --build . --target package
-      
-          - name: Upload to Release
-            uses: softprops/action-gh-release@v1
-            with:
-              files: |
-                build/*.deb
-                build/*.rpm
-                build/*.msi
-                build/*.tar.gz
-                build/*.zip
-              tag_name: ${{ github.ref_name }}
-            env:
-              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run tests
+        run: |
+          cd build
+          ctest -C ${{ env.BUILD_TYPE }} --output-on-failure
+        shell: bash
+        continue-on-error: true
+
+  create-packages:
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/')
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux
+          - os: windows-latest
+            name: windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+
+      - name: Configure CMake
+        run: |
+          mkdir build
+          cd build
+          cmake .. -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
+        shell: bash
+
+      - name: Build
+        run: |
+          cd build
+          cmake --build . --config ${{ env.BUILD_TYPE }}
+        shell: bash
+
+      - name: Create packages
+        run: |
+          cd build
+          cpack -C ${{ env.BUILD_TYPE }}
+        shell: bash
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.name }}
+          path: |
+            build/*.deb
+            build/*.rpm
+            build/*.msi
+            build/*.tar.gz
+            build/*.zip
+            build/packages/*
+
+  create-release:
+    needs: create-packages
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Prepare release files
+        run: |
+          mkdir release
+          find artifacts -type f \( -name "*.deb" -o -name "*.rpm" \
+            -o -name "*.msi" -o -name "*.tar.gz" -o -name "*.zip" \) \
+            -exec cp {} release/ \;
+          git archive --format=tar.gz \
+            --prefix=solver-${GITHUB_REF_NAME}/ \
+            -o release/source-${GITHUB_REF_NAME}.tar.gz ${GITHUB_REF_NAME}
+          git archive --format=zip \
+            --prefix=solver-${GITHUB_REF_NAME}/ \
+            -o release/source-${GITHUB_REF_NAME}.zip ${GITHUB_REF_NAME}
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: release/*
+          generate_release_notes: true
+          name: Release ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+        env:
