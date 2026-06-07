@@ -10,18 +10,12 @@ add_subdirectory(solver_lib)
 add_subdirectory(hello_world_application)
 add_subdirectory(solver_application)
 
-
-set(CPACK_PACKAGE_CONTACT "your.email@example.com" CACHE STRING "Contact" FORCE)
-set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Your Name <your.email@example.com>" CACHE STRING "Maintainer" FORCE)
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6, libstdc++6" CACHE STRING "Depends" FORCE)
-
 include(InstallRequiredSystemLibraries)
 include(CPack)
 
 set(CPACK_PACKAGE_NAME "solver")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Solver application for equations")
-set(CPACK_PACKAGE_DESCRIPTION "Solver application for solving mathematical equations")
 set(CPACK_PACKAGE_VENDOR "Your Name")
 set(CPACK_PACKAGE_CONTACT "your.email@example.com")
 set(CPACK_PACKAGE_DIRECTORY "${CMAKE_BINARY_DIR}/packages")
@@ -40,7 +34,7 @@ if(APPLE)
 elseif(WIN32)
     set(CPACK_GENERATOR "WIX;ZIP")
 else()
-    set(CPACK_GENERATOR "DEB;RPM;TGZ")
+    set(CPACK_GENERATOR "DEB;RPM;TGZ;ZIP")
 endif()
 
 install(TARGETS equation
